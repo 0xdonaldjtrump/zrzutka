@@ -302,6 +302,23 @@ async function R(fn,...args){ for(let i=0;i<RPCS.length;i++){ try{ return await 
 const announced=[];
 window.addEventListener("eip6963:announceProvider",e=>{const d=e.detail;if(d&&d.provider&&d.info&&!announced.some(w=>w.info.uuid===d.info.uuid))announced.push(d);});
 window.dispatchEvent(new Event("eip6963:requestProvider"));
+/* Base Builder Code (ERC-8021): tags contract calls on Base mainnet with bc_vn7p3dgi */
+const BUILDER_CODE_SUFFIX="62635f766e3770336467690b0080218021802180218021802180218021";
+function withBuilderCode(s){
+  if(!s||s.__bc||typeof s.sendTransaction!=="function") return s;
+  const orig=s.sendTransaction.bind(s);
+  s.sendTransaction=async function(tx){
+    try{
+      const d=tx&&tx.data;
+      if(tx&&tx.to&&typeof d==="string"&&d.length>2&&/^0x[0-9a-fA-F]*$/.test(d)&&!d.toLowerCase().endsWith("80218021802180218021802180218021")){
+        let cid=tx.chainId; if(cid==null) cid=(await s.provider.getNetwork()).chainId;
+        if(BigInt(cid)===8453n){ tx={...tx,data:d+BUILDER_CODE_SUFFIX}; if(typeof tx.gasLimit==="bigint") tx.gasLimit=tx.gasLimit+2000n; }
+      }
+    }catch(e){}
+    return orig(tx);
+  };
+  s.__bc=true; return s;
+}
 let eth=null, signer=null, account=null, rw=null, owner=null;
 async function findWallets(wait){window.dispatchEvent(new Event("eip6963:requestProvider"));const t0=Date.now();while(Date.now()-t0<wait&&!announced.length&&!window.ethereum)await sleep(100);await sleep(200);const l=[...announced];if(!l.length&&window.ethereum)l.push({info:{uuid:"inj",rdns:"injected",name:"Browser wallet",icon:""},provider:window.ethereum});return l;}
 function picker(list){return new Promise(res=>{const m=document.createElement("div");m.className="modal";m.innerHTML=`<div class="card"><h2>Wallet</h2><div class="wl">${list.map((w,i)=>`<button data-i="${i}">${w.info.icon?`<img src="${esc(w.info.icon)}">`:"👛"} ${esc(w.info.name)}</button>`).join("")}</div></div>`;m.onclick=e=>{const b=e.target.closest("[data-i]");if(b){m.remove();res(list[+b.dataset.i]);}else if(e.target===m){m.remove();res(null);}};document.body.appendChild(m);});}
@@ -313,7 +330,7 @@ async function connect(silent){
   eth=await pickWallet(!silent); if(!eth){ if(!silent) toast(esc(t("noWallet")),"err",8000); return false; }
   const accs=silent?await eth.request({method:"eth_accounts"}):await wreq("eth_requestAccounts",[]); if(!accs?.length) return false;
   if(!silent) await ensureBase(); else { const id=await eth.request({method:"eth_chainId"}); if(parseInt(id,16)!==CHAIN_ID) return false; }
-  signer=await new E.BrowserProvider(eth,"any").getSigner(); account=await signer.getAddress();
+  signer=withBuilderCode(await new E.BrowserProvider(eth,"any").getSigner()); account=await signer.getAddress();
   $("acct").textContent=short(account);
   if(CA){ rw=new E.Contract(CA,ABI,signer); owner=await R("owner"); $("adminChip").classList.toggle("hidden",!same(owner,account)); refreshUsdc(); }
   eth.on?.("accountsChanged",()=>location.reload()); eth.on?.("chainChanged",()=>location.reload());
